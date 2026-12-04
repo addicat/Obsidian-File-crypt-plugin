@@ -1,0 +1,7 @@
+{
+  "name": "File-crypt",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs" },
+  "devDependencies": { "@types/node": "^20.0.0", "esbuild": "^0.21.0", "obsidian": "latest", "typescript": "^5.4.0" }
+}
