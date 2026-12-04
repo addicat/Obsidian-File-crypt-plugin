@@ -60,7 +60,3 @@ npm install
 npm run build
 
 ```
-
-## Лицензия
-
-MIT, см. [LICENSE](https://www.google.com/search?q=LICENSE).
