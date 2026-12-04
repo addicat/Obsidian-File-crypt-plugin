@@ -18,6 +18,14 @@ const MAGIC_BYTES = enc.encode(MAGIC);
 const hasCS = typeof CompressionStream !== "undefined" && typeof DecompressionStream !== "undefined";
 
 const rnd = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
+const ab = (u: Uint8Array): ArrayBuffer => {
+	if (u.buffer instanceof ArrayBuffer && u.byteOffset === 0 && u.byteLength === u.buffer.byteLength) {
+		return u.buffer;
+	}
+	const copy = new Uint8Array(new ArrayBuffer(u.byteLength));
+	copy.set(u);
+	return copy.buffer;
+};
 const b64e = (u: Uint8Array): string => {
 	let s = "";
 	for (let i = 0; i < u.length; i += 0x4000) {
@@ -47,9 +55,9 @@ interface AppWithInternalPlugins extends App {
 }
 
 async function kdf(secret: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
-	const base = await crypto.subtle.importKey("raw", enc.encode(secret.normalize("NFKC")), "PBKDF2", false, ["deriveKey"]);
+	const base = await crypto.subtle.importKey("raw", ab(enc.encode(secret.normalize("NFKC"))), "PBKDF2", false, ["deriveKey"]);
 	return crypto.subtle.deriveKey(
-		{ name: "PBKDF2", hash: "SHA-256", salt, iterations },
+		{ name: "PBKDF2", hash: "SHA-256", salt: ab(salt), iterations },
 		base,
 		{ name: "AES-GCM", length: 256 },
 		false,
@@ -58,20 +66,20 @@ async function kdf(secret: string, salt: Uint8Array, iterations: number): Promis
 }
 async function wrapKey(mvk: Uint8Array, secret: string, iterations: number): Promise<Wrap> {
 	const salt = rnd(16), iv = rnd(12), k = await kdf(secret, salt, iterations);
-	const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, mvk));
+	const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: ab(iv) }, k, ab(mvk)));
 	return { s: b64e(salt), i: iterations, v: b64e(iv), c: b64e(ct) };
 }
 async function unwrapKey(w: Wrap, secret: string): Promise<Uint8Array | null> {
 	try {
 		const k = await kdf(secret, b64d(w.s), w.i);
-		return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(w.v) }, k, b64d(w.c)));
+		return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: ab(b64d(w.v)) }, k, ab(b64d(w.c))));
 	} catch { return null; }
 }
 const importMvk = (mvk: Uint8Array): Promise<CryptoKey> =>
-	crypto.subtle.importKey("raw", mvk, "AES-GCM", false, ["encrypt", "decrypt"]);
+	crypto.subtle.importKey("raw", ab(mvk), "AES-GCM", false, ["encrypt", "decrypt"]);
 
-async function pipe(u: Uint8Array, ts: ReadableWritablePair<Uint8Array, Uint8Array>): Promise<Uint8Array> {
-	return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(ts)).arrayBuffer());
+async function pipe(u: Uint8Array, ts: ReadableWritablePair<Uint8Array, BufferSource>): Promise<Uint8Array> {
+	return new Uint8Array(await new Response(new Blob([ab(u)]).stream().pipeThrough(ts)).arrayBuffer());
 }
 async function encryptText(text: string, key: CryptoKey): Promise<string> {
 	let data: Uint8Array = enc.encode(text), flags = 0;
@@ -80,7 +88,7 @@ async function encryptText(text: string, key: CryptoKey): Promise<string> {
 		if (z.length < data.length) { data = z; flags = 1; }
 	}
 	const head = new Uint8Array([2, flags]), iv = rnd(12);
-	const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: head }, key, data));
+	const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: ab(iv), additionalData: ab(head) }, key, ab(data)));
 	const out = new Uint8Array(14 + ct.length);
 	out.set(head, 0); out.set(iv, 2); out.set(ct, 14);
 	return MAGIC + b64e(out);
@@ -89,9 +97,9 @@ async function decryptBytes(raw: Uint8Array, key: CryptoKey): Promise<string> {
 	const buf = b64d(dec.decode(raw.subarray(MAGIC_BYTES.length)).trim());
 	if (buf[0] !== 2) throw new Error("unsupported format");
 	let data: Uint8Array = new Uint8Array(await crypto.subtle.decrypt(
-		{ name: "AES-GCM", iv: buf.subarray(2, 14), additionalData: buf.subarray(0, 2) },
+		{ name: "AES-GCM", iv: ab(buf.subarray(2, 14)), additionalData: ab(buf.subarray(0, 2)) },
 		key,
-		buf.subarray(14),
+		ab(buf.subarray(14)),
 	));
 	if (buf[1] & 1) data = await pipe(data, new DecompressionStream("deflate-raw"));
 	return dec.decode(data);
