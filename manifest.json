@@ -1,8 +1,8 @@
 {
   "id": "file-crypt",
   "name": "file-crypt",
-  "version": "1.5.0",
-  "minAppVersion": "1.5.0",
+  "version": "1.5.2",
+  "minAppVersion": "1.5.2",
   "description": "A simple plugin for encrypting notes and canvases.",
   "author": "addict",
   "isDesktopOnly": false
